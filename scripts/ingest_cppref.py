@@ -77,16 +77,17 @@ def parse_title_names(title: str) -> Tuple[str, List[str]]:
     """Split cppreference page title into (primary_name, aliases)."""
     # Remove trailing category hints if any
     title = re.sub(r"\s*\([^)]*\)\s*$", "", title).strip()
+    # Strip template parameter lists before '::' BEFORE splitting on commas
+    # (e.g. "std::basic_string<CharT,Traits,Allocator>::push_back" -> "std::basic_string::push_back")
+    if "operator" not in title:
+        title = re.sub(r"<[^>]+>::", "::", title)
+
     parts = [p.strip() for p in title.split(",") if p.strip()]
     if not parts:
         return "", []
 
-    # Strip template parameter lists only before '::' (e.g. std::vector<T,Allocator>::push_back -> std::vector::push_back)
-    # so concrete class specializations like std::vector<bool> keep their distinct name.
     cleaned: List[str] = []
     for p in parts:
-        if "operator" not in p:
-            p = re.sub(r"<[^>]+>::", "::", p)
         p = re.sub(r"\s+", " ", p).strip()
         if p and p not in cleaned:
             cleaned.append(p)
@@ -102,6 +103,12 @@ def parse_title_names(title: str) -> Tuple[str, List[str]]:
         short = primary[len("std::"):]
         if short and short not in aliases:
             aliases.append(short)
+        # Add standard char-typedef aliases for std::basic_* (e.g. std::basic_string -> std::string, string)
+        if short.startswith("basic_") and len(short) > len("basic_"):
+            base = short[len("basic_"):]
+            for alias in (f"std::{base}", base):
+                if alias not in aliases:
+                    aliases.append(alias)
 
     # For std::ranges::foo, also allow ranges::foo
     if primary.startswith("std::ranges::"):
