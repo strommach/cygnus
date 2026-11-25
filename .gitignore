@@ -1,0 +1,11 @@
+build/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+.cache/
+.DS_Store
+
+# External offline reference corpora (ingested into cygnus.db)
+reference/
+cppreference-doxygen-*.tag.xml
