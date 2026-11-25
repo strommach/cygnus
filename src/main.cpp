@@ -1,6 +1,7 @@
 #include "cli.hpp"
 #include "db.hpp"
 #include "fuzzy.hpp"
+#include "render.hpp"
 
 #include <iostream>
 
@@ -31,40 +32,26 @@ int main(int argc, char** argv) {
         return 3;
     }
 
+    RenderConfig render_cfg;
+    render_cfg.format = opts.format;
+    render_cfg.color = (opts.format != OutputFormat::Json) && should_use_color(opts.plain);
+
     try {
         Database db = Database::open_readonly(*db_path);
 
         if (opts.command == Command::Lookup) {
             auto matches = db.lookup(opts.query, opts.source);
             if (matches.empty()) {
-                std::cerr << "cygnus: no documentation found for '" << opts.query << "'\n";
                 auto suggestions = fuzzy_rank(opts.query, db.list_symbols(opts.source), 5, 48.0);
-                if (!suggestions.empty()) {
-                    std::cerr << "\nDid you mean:\n";
-                    for (const auto& s : suggestions) {
-                        std::cerr << "  " << s.name << " [" << source_to_string(s.source) << "]";
-                        if (!s.header.empty()) std::cerr << " " << s.header;
-                        if (!s.summary.empty()) std::cerr << " - " << s.summary;
-                        std::cerr << "\n";
-                    }
+                std::string msg = render_not_found(opts.query, suggestions, render_cfg);
+                if (opts.format == OutputFormat::Json) {
+                    std::cout << msg;
+                } else {
+                    std::cerr << msg;
                 }
                 return 1;
             }
-
-            const Symbol& sym = matches[0];
-            std::cout << sym.name << " [" << source_to_string(sym.source) << "]\n\n";
-            if (!sym.header.empty()) {
-                std::cout << "Header:\n    " << sym.header << "\n\n";
-            }
-            if (!sym.synopsis.empty()) {
-                std::cout << "Synopsis:\n" << sym.synopsis << "\n\n";
-            }
-            if (!sym.summary.empty()) {
-                std::cout << sym.summary << "\n";
-            }
-            if (opts.format == OutputFormat::Man && !sym.description.empty()) {
-                std::cout << "\nDescription:\n" << sym.description << "\n";
-            }
+            std::cout << render_lookup(matches, render_cfg);
             return 0;
         }
 
@@ -73,28 +60,20 @@ int main(int argc, char** argv) {
             auto fuzzy_hits = fuzzy_rank(opts.query, db.list_symbols(opts.source), opts.limit, 55.0);
             auto hits = merge_search_results(fts_hits, fuzzy_hits, opts.limit);
             if (hits.empty()) {
-                std::cerr << "cygnus: no matches for '" << opts.query << "'\n";
+                if (opts.format == OutputFormat::Json) {
+                    std::cout << "[]\n";
+                } else {
+                    std::cerr << "cygnus: no matches for '" << opts.query << "'\n";
+                }
                 return 1;
             }
-            for (const auto& hit : hits) {
-                std::cout << hit.name << " [" << source_to_string(hit.source) << "]";
-                if (!hit.header.empty()) std::cout << " " << hit.header;
-                if (!hit.summary.empty()) std::cout << " - " << hit.summary;
-                std::cout << "\n";
-            }
+            std::cout << render_search(hits, render_cfg);
             return 0;
         }
 
         if (opts.command == Command::List) {
             auto entries = db.list_symbols(opts.source);
-            int shown = 0;
-            for (const auto& entry : entries) {
-                if (shown >= opts.limit) break;
-                std::cout << entry.name << " [" << source_to_string(entry.source) << "]";
-                if (!entry.header.empty()) std::cout << " " << entry.header;
-                std::cout << "\n";
-                ++shown;
-            }
+            std::cout << render_list(entries, opts.limit, render_cfg);
             return 0;
         }
     } catch (const DatabaseError& err) {
