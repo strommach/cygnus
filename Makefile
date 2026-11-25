@@ -22,7 +22,7 @@ TEST_OBJS := $(patsubst tests/%.cpp, $(OBJ_DIR)/tests/%.o, $(TEST_SRCS))
 
 DEPS      := $(LIB_OBJS:.o=.d) $(MAIN_OBJ:.o=.d) $(TEST_OBJS:.o=.d)
 
-.PHONY: all db test clean distclean install uninstall
+.PHONY: all db test test-e2e check clean distclean install uninstall
 
 all: $(TARGET)
 
@@ -37,6 +37,11 @@ $(TEST_BIN): $(TEST_OBJS) $(LIB_OBJS) $(SQLITE_O) | $(BUILD_DIR)
 
 test: $(TEST_BIN)
 	./$(TEST_BIN)
+
+test-e2e: $(TARGET)
+	python3 tests/integration.py
+
+check: test test-e2e
 
 $(SQLITE_O): vendor/sqlite/sqlite3.c | $(BUILD_DIR)
 	$(CC) $(SQLITE_CFLAGS) -c -o $@ $<
