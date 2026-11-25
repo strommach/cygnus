@@ -22,9 +22,12 @@ TEST_OBJS := $(patsubst tests/%.cpp, $(OBJ_DIR)/tests/%.o, $(TEST_SRCS))
 
 DEPS      := $(LIB_OBJS:.o=.d) $(MAIN_OBJ:.o=.d) $(TEST_OBJS:.o=.d)
 
-.PHONY: all test clean distclean install uninstall
+.PHONY: all db test clean distclean install uninstall
 
 all: $(TARGET)
+
+db:
+	python3 scripts/ingest.py --out $(BUILD_DIR)/cygnus.db
 
 $(TARGET): $(MAIN_OBJ) $(LIB_OBJS) $(SQLITE_O) | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
