@@ -342,27 +342,28 @@ std::vector<Symbol> Database::lookup(std::string_view name,
         std_prefixed = std::string(name);
     }
 
+    std::string source_clause = source.has_value() ? " AND s.source = ?3" : "";
+
     std::string sql =
+        "WITH matched AS ("
+        "  SELECT s.id, CASE WHEN s.name = ?1 COLLATE NOCASE THEN 0 ELSE 1 END AS match_rank "
+        "  FROM symbols s "
+        "  WHERE (s.name = ?1 COLLATE NOCASE OR s.name = ?2 COLLATE NOCASE)" + source_clause +
+        "  UNION ALL "
+        "  SELECT s.id, 2 AS match_rank "
+        "  FROM aliases a "
+        "  JOIN symbols s ON s.id = a.symbol_id "
+        "  WHERE (a.alias = ?1 COLLATE NOCASE OR a.alias = ?2 COLLATE NOCASE)" + source_clause +
+        "), dedup AS ("
+        "  SELECT id, MIN(match_rank) AS match_rank FROM matched GROUP BY id"
+        ") "
         "SELECT s.id, s.name, s.source, s.header, s.synopsis, s.summary, s.description,"
-        "       s.parameters, s.return_value, s.errors, s.see_also, s.standard, s.section,"
-        "       CASE"
-        "         WHEN s.name = ?1 COLLATE NOCASE THEN 0"
-        "         WHEN s.name = ?2 COLLATE NOCASE THEN 1"
-        "         ELSE 2"
-        "       END AS match_rank "
-        "FROM symbols s "
-        "WHERE (s.name = ?1 COLLATE NOCASE"
-        "       OR s.name = ?2 COLLATE NOCASE"
-        "       OR EXISTS (SELECT 1 FROM aliases a WHERE a.symbol_id = s.id"
-        "                  AND (a.alias = ?1 COLLATE NOCASE OR a.alias = ?2 COLLATE NOCASE))) ";
-
-    if (source.has_value()) {
-        sql += "AND s.source = ?3 ";
-    }
-
-    sql += "ORDER BY match_rank ASC, "
-           "CASE s.source WHEN 'c' THEN 0 WHEN 'posix' THEN 1 WHEN 'cpp' THEN 2 ELSE 3 END ASC, "
-           "s.name ASC;";
+        "       s.parameters, s.return_value, s.errors, s.see_also, s.standard, s.section "
+        "FROM dedup d "
+        "JOIN symbols s ON s.id = d.id "
+        "ORDER BY d.match_rank ASC, "
+        "CASE s.source WHEN 'c' THEN 0 WHEN 'posix' THEN 1 WHEN 'cpp' THEN 2 ELSE 3 END ASC, "
+        "s.name ASC;";
 
     Statement stmt(db_, sql.c_str());
     stmt.bind_text(1, name);
