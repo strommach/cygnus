@@ -1,5 +1,6 @@
 #include "cli.hpp"
 #include "db.hpp"
+#include "fuzzy.hpp"
 
 #include <iostream>
 
@@ -37,6 +38,16 @@ int main(int argc, char** argv) {
             auto matches = db.lookup(opts.query, opts.source);
             if (matches.empty()) {
                 std::cerr << "cygnus: no documentation found for '" << opts.query << "'\n";
+                auto suggestions = fuzzy_rank(opts.query, db.list_symbols(opts.source), 5, 48.0);
+                if (!suggestions.empty()) {
+                    std::cerr << "\nDid you mean:\n";
+                    for (const auto& s : suggestions) {
+                        std::cerr << "  " << s.name << " [" << source_to_string(s.source) << "]";
+                        if (!s.header.empty()) std::cerr << " " << s.header;
+                        if (!s.summary.empty()) std::cerr << " - " << s.summary;
+                        std::cerr << "\n";
+                    }
+                }
                 return 1;
             }
 
@@ -58,7 +69,9 @@ int main(int argc, char** argv) {
         }
 
         if (opts.command == Command::Search) {
-            auto hits = db.search_fts(opts.query, opts.source, opts.limit);
+            auto fts_hits = db.search_fts(opts.query, opts.source, opts.limit);
+            auto fuzzy_hits = fuzzy_rank(opts.query, db.list_symbols(opts.source), opts.limit, 55.0);
+            auto hits = merge_search_results(fts_hits, fuzzy_hits, opts.limit);
             if (hits.empty()) {
                 std::cerr << "cygnus: no matches for '" << opts.query << "'\n";
                 return 1;
