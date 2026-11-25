@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Iterable
 
 from ingest_cppref import ingest_cppreference
+from ingest_cref import ingest_creference
 from ingest_man import ingest_man_pages
 
 SCHEMA_SQL = """
@@ -80,10 +81,31 @@ END;
 """
 
 
-def insert_records(conn: sqlite3.Connection, records: Iterable[dict]) -> int:
+def insert_records(conn: sqlite3.Connection, records: Iterable[dict], merge_only: bool = False) -> int:
     cur = conn.cursor()
     inserted = 0
     for rec in records:
+        if merge_only:
+            existing = cur.execute(
+                "SELECT id, standard FROM symbols WHERE name = ? AND source = ?",
+                (rec["name"], rec["source"]),
+            ).fetchone()
+            if existing is not None:
+                sym_id, existing_std = existing
+                # Backfill standard tag (e.g. C89/C99/C11) if missing on man-page entry
+                if not existing_std and rec.get("standard"):
+                    cur.execute(
+                        "UPDATE symbols SET standard = ? WHERE id = ?",
+                        (rec["standard"], sym_id),
+                    )
+                for alias in rec.get("aliases", []):
+                    if alias and alias != rec["name"]:
+                        cur.execute(
+                            "INSERT OR IGNORE INTO aliases (alias, symbol_id) VALUES (?, ?)",
+                            (alias, sym_id),
+                        )
+                continue
+
         cur.execute(
             """
             INSERT OR REPLACE INTO symbols (
@@ -122,7 +144,8 @@ def main() -> int:
     parser.add_argument("--out", default="build/cygnus.db", help="Output SQLite DB path")
     parser.add_argument("--cppref", default="reference", help="Path to cppreference HTML root")
     parser.add_argument("--no-man", action="store_true", help="Skip local man-page ingestion")
-    parser.add_argument("--no-cppref", action="store_true", help="Skip cppreference ingestion")
+    parser.add_argument("--no-cref", action="store_true", help="Skip C89/C99/C11 reference ingestion")
+    parser.add_argument("--no-cppref", action="store_true", help="Skip C++ cppreference ingestion")
     parser.add_argument("--workers", type=int, default=8, help="Parallel parser worker count")
     args = parser.parse_args()
 
@@ -143,6 +166,16 @@ def main() -> int:
         print(f"[man]     ingested {len(man_records)} pages in {time.perf_counter() - t_man:.2f}s")
 
     cppref_root = Path(args.cppref)
+    if not args.no_cref and cppref_root.is_dir():
+        t_c = time.perf_counter()
+        c_records = ingest_creference(cppref_root, max_workers=args.workers)
+        with conn:
+            added_c = insert_records(conn, c_records, merge_only=True)
+        print(
+            f"[c-ref]   parsed {len(c_records)} C89/C99/C11 pages "
+            f"(+{added_c} new symbols) in {time.perf_counter() - t_c:.2f}s"
+        )
+
     if not args.no_cppref and cppref_root.is_dir():
         t_cpp = time.perf_counter()
         cpp_records = ingest_cppreference(cppref_root, max_workers=args.workers)

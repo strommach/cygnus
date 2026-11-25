@@ -74,6 +74,21 @@ def main() -> int:
     assert_in("printf", r.stdout, "snprintf resolves to printf page")
     tests.append("alias_lookup")
 
+    # 3b. C89/C99/C11 reference types, structs, macros, headers, and C11 threads
+    for sym, expected_substr in (
+        ("size_t", "<stddef.h>"),
+        ("tm", "Member objects:"),
+        ("struct tm", "<time.h>"),
+        ("offsetof", "<stddef.h>"),
+        ("uint32_t", "<stdint.h>"),
+        ("thrd_create", "<threads.h>"),
+        ("stdint.h", "#include <stdint.h>"),
+    ):
+        r = run_cli(sym, "--c")
+        assert_eq(r.returncode, 0, f"c-ref lookup {sym}")
+        assert_in(expected_substr, r.stdout, f"c-ref content {sym}")
+    tests.append("c_ref_c89_c99_c11")
+
     # 4. C++ unqualified lookup & JSON output
     r = run_cli("vector", "--cpp", "--json")
     assert_eq(r.returncode, 0, "vector --cpp --json exit code")
